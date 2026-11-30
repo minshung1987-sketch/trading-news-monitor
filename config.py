@@ -31,6 +31,10 @@ _FEED_URL_MIGRATIONS = {
     "https://api-one.wallstcn.com/apiv1/content/information-flow?channel=global&accept=article&limit=25":
         "https://api-one.wallstcn.com/apiv1/content/information-flow?channel=global&accept=article&limit=50",
 }
+# 華爾街見聞舊接口網址 api-one.wallstcn.com 已經失效（網站自己現在用 api-one-wscn.awtmt.com），
+# 網址裡的主機名稱一律換成新的（路徑與參數不變），已經在用的使用者也不用自己改設定。
+_WSCN_OLD_HOST = re.compile(r"^(https?://)api-one\.wallstcn\.com/", re.I)
+WSCN_HOST = "api-one-wscn.awtmt.com"
 
 # 富途牛牛「要聞」來源（預設清單與下面 normalize 的一次性補上共用）。
 FUTUNN_FEED = {"name": "富途牛牛（要聞）", "url": "https://news.futunn.com/news-site-api/main/get-market-list?size=30&isSupportWebp=true",
@@ -409,7 +413,7 @@ DEFAULT_CONFIG = {
         {"name": "鉅亨網（經 Google 新聞）", "url": site_news_url("news.cnyes.com"), "type": "rss", "market": "台股", "keep_all": True, "official": False, "enabled": True},
         # 華爾街見聞：Google 新聞台灣版沒有收錄，改用它網站自己的資料接口。標題是簡體字。
         # limit 開 50（原本 25）：同樣是為了在流量發得比較快的時段，減少漏接的機會。
-        {"name": "華爾街見聞", "url": "https://api-one.wallstcn.com/apiv1/content/information-flow?channel=global&accept=article&limit=50", "type": "wscn_json", "market": "總經", "keep_all": True, "official": False, "enabled": True},
+        {"name": "華爾街見聞", "url": "https://api-one-wscn.awtmt.com/apiv1/content/information-flow?channel=global&accept=article&limit=50", "type": "wscn_json", "market": "總經", "keep_all": True, "official": False, "enabled": True},
         # 東方財富：官網沒有公開的 RSS。首頁本身內嵌一個「快訊」小工具（id="news_kx_c"），
         # 每次大約有 10 則帶時間的即時新聞，用專用解析器抓。首頁比一般 RSS 大（約 300~400KB），
         # 5 分鐘抓一次的流量會比其他來源略高一些；標題是簡體字。
@@ -602,6 +606,7 @@ def normalize(raw):
             continue
         url = str(f.get("url", "")).strip()
         url = _FEED_URL_MIGRATIONS.get(url, url)   # 已知舊網址的一次性代換，見上面的說明
+        url = _WSCN_OLD_HOST.sub(lambda m: m.group(1) + WSCN_HOST + "/", url)
         if not re.match(r"^https?://", url, re.I):
             continue
         name = str(f.get("name", "")).strip() or url
@@ -617,7 +622,7 @@ def normalize(raw):
             # 已經明確指定過我們認得的類型（例如寫在預設清單裡的東方財富兩筆，同一個網址但類型不同）
             # 就照那個走；只有「沒指定」或還是通用的 rss 時，才用網址規律自動判斷。
             "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss")
-                    else "wscn_json" if re.match(r"^https?://api-one\.wallstcn\.com/", url, re.I)
+                    else "wscn_json" if re.match(r"^https?://api-one(\.wallstcn\.com|-wscn\.awtmt\.com)/", url, re.I)
                     else "eastmoney_kx" if re.match(r"^https?://(www\.)?eastmoney\.com/", url, re.I)
                     else "moneydj" if re.match(r"^https?://m\.moneydj\.com/", url, re.I)
                     else "futunn_headlines" if re.match(r"^https?://news\.futunn\.com/news-site-api/", url, re.I)

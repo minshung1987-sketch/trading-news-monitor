@@ -336,6 +336,8 @@ class Store:
             # 即使它確實有被抓到、也確實有進資料庫。這裡額外比對叢集裡各則被併入報導自己的 source。
             w.append("(source = ? OR id IN (SELECT dup_of FROM articles WHERE dup_of IS NOT NULL AND source = ?))")
             a += [p["source"], p["source"]]
+        if p.get("sources_none"):
+            w.append("1 = 0")                     # 來源徽章「全不選」：什麼來源都不要，結果就是空的
         if p.get("sources"):
             marks = ",".join("?" * len(p["sources"]))
             w.append("(source IN (%s) OR id IN (SELECT dup_of FROM articles WHERE dup_of IS NOT NULL AND source IN (%s)))"

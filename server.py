@@ -23,7 +23,7 @@ import ai_digest
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(BASE_DIR, "static", "index.html")
 MAX_BODY = 1024 * 1024
-BUILD = "2026-11-25.1"   # 必須跟 static/index.html 裡的 BUILD 一致；網頁用它偵測「檔案只更新了一半」
+BUILD = "2026-11-30.1"   # 必須跟 static/index.html 裡的 BUILD 一致；網頁用它偵測「檔案只更新了一半」
 
 
 def _one(qs, key, default=None):
@@ -62,6 +62,7 @@ def filters_from(qs):
         "sent": sent if sent in SENT_VALUES else None,
         "important": _one(qs, "important") == "1",
         "sources": [s for s in (qs.get("sources") or []) if s] or None,
+        "sources_none": _one(qs, "sources_none") == "1",        # 來源徽章「全不選」：一則都不要
     }
 
 
@@ -275,6 +276,7 @@ def make_handler(monitor):
                     "sent": sent if sent in SENT_VALUES else None,
                     "important": bool(f.get("important")),
                     "sources": [s for s in (f.get("sources") or []) if isinstance(s, str) and s] or None,
+                    "sources_none": bool(f.get("sources_none")),
                 }
                 return {"changed": store.mark_all_read(params)}
             raise ValueError("unknown action")

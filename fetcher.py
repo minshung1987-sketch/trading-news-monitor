@@ -359,6 +359,8 @@ def parse_wscn_json(data, default_source):
         r = it.get("resource") or {}
         title = clean_text(r.get("title"), 400)
         url = _safe_url(r.get("uri"))
+        if not url and r.get("id"):
+            url = "https://wallstreetcn.com/articles/%s" % r["id"]     # 沒給 uri 時用文章編號組出標準網址
         if not title or not url:
             continue
         ts = r.get("display_time")
