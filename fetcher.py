@@ -388,10 +388,9 @@ def parse_futunn_headlines(data, default_source):
     只處理 list。
 
     「要聞」其實是富途牛牛從多家原始媒體（金十數據、財聯社、智通財經APP、中信證券研究……）
-    轉載彙整的清單，不是它自己寫的稿，所以每則新聞的來源用接口裡附的原始出處（item 的
-    source 欄位）放在「富途要聞（…）」的括號裡，例如「富途要聞（財聯社）」——原始出處還在，裡面混到
-    「華爾街見聞」的稿子名稱裡仍含「華爾街見聞」，不會被重要消息來源漏掉；而「富途要聞」這個
-    詞讓整個要聞清單可以一次設成重要消息來源。timestamp 是字串形式的 epoch 秒數（不是毫秒）。標題是簡體字。"""
+    轉載彙整的清單，不是它自己寫的稿；接口每則有附原始出處（item 的 source 欄位），但
+    這裡不採用，來源名稱一律統一成「富途要聞」，整個要聞清單在篩選徽章上就是一顆，
+    可以一次點掉。timestamp 是字串形式的 epoch 秒數（不是毫秒）。標題是簡體字。"""
     obj = json.loads(data.decode("utf-8-sig"))
     if not isinstance(obj, dict) or not isinstance(obj.get("data"), dict) or "list" not in obj["data"]:
         raise ValueError("富途牛牛要聞接口的格式跟預期不同（網址可能有誤，或接口已改版）")
@@ -409,11 +408,9 @@ def parse_futunn_headlines(data, default_source):
             ts = int(str(it.get("timestamp") or "0").strip())
         except ValueError:
             ts = 0
-        # 來源名稱＝「富途要聞（原始出處）」，例如「富途要聞（財聯社）」：富途要聞排在最前面，篩選徽章會
-        # 排在一起，一眼看得出是同一批；原始出處還在括號裡（華爾街見聞之類仍看得出是哪家）；
-        # 「重要消息來源」清單裡的「富途要聞」能整批命中（改名稱就能判斷，重新計分也不用知道來源類型）。
-        origin = clean_text(it.get("source"), 50)
-        source = "%s（%s）" % (FUTUNN_TAG, origin) if origin else FUTUNN_TAG
+        # 來源名稱一律是「富途要聞」（不帶原始出處）：篩選徽章只會有一顆，想暫時不看整批要聞，
+        # 點一下就好，不用一家一家點掉。「重要消息來源」清單裡的「富途要聞」靠這個名稱命中。
+        source = FUTUNN_TAG
         out.append({
             "title": title,
             "url": url,

@@ -260,7 +260,7 @@ DEFAULT_SOURCE_EXCLUDE = [
 # 直接在這裡加上它在來源欄位會出現的名稱即可，部分名稱即可，不用整個媒體全名）。
 DEFAULT_IMPORTANT_SOURCES = [
     "經濟日報", "工商時報", "華爾街見聞", "東方財富",
-    "富途要聞",     # 富途牛牛「要聞」清單，每則來源名稱都是「富途要聞（原始出處）」，見 fetcher.parse_futunn_headlines
+    "富途要聞",     # 富途牛牛「要聞」清單，每則來源名稱一律是「富途要聞」，見 fetcher.parse_futunn_headlines
 ]
 
 # 板塊影響規則：一行一條，格式  主題詞 + 觸發詞 ! 排除詞 => 對象利多, 對象利空
