@@ -60,6 +60,17 @@ MOPS_FEED = {"name": "公開資訊觀測站（即時重大訊息）", "url": "ht
 MOPS_IMPORTANT = "公開資訊觀測站"
 NEWS_SEED_KEY = "moneydj_mops_2026-11-30"
 
+# 華爾街見聞「快訊」（7×24 即時）接口。網站自己把快訊分三級（score 1 一般、2 重要、3 極重要），
+# 這個來源只收 min_score 以上的——預設 3，也就是只收極重要的（一天大概幾則）。想連「重要」也收就改成 2。
+WSCN_LIVES_FEED = {"name": "華爾街見聞（極重要快訊）", "type": "wscn_lives", "min_score": 3,
+                   "url": "https://api-one-wscn.awtmt.com/apiv1/content/lives?channel=global-channel&client=pc&limit=100&accept=live%2Cvip-live",
+                   "market": "總經", "keep_all": True, "official": False, "enabled": True}
+# 「最高重要度來源」：來源名稱符合其中一條的新聞，重要度直接給滿分 5，不再看標題關鍵字評分
+# （用「4 以上」就能單獨把這些挑出來看）。跟「重要消息來源」是兩件事：那個決定收不收、算不算重要來源，
+# 這個只決定重要度分數。
+DEFAULT_TOP_SOURCES = ["極重要快訊", "富途要聞"]
+TOP_SEED_KEY = "wscn_lives_top_2026-11-30"
+
 MARKET_ORDER = ["台股", "美股", "加密貨幣", "期貨/外匯", "總經", "政經人物", "法人報告"]
 
 DEFAULT_SETTINGS = {
@@ -440,6 +451,7 @@ DEFAULT_CONFIG = {
         dict(FUTUNN_FEED),
         *[dict(f) for f in MONEYDJ_HOME_FEEDS],
         dict(MOPS_FEED),
+        dict(WSCN_LIVES_FEED),
     ],
     "importance_words": DEFAULT_IMPORTANCE_WORDS,
     "importance_rules": DEFAULT_IMPORTANCE_RULES,
@@ -456,8 +468,9 @@ DEFAULT_CONFIG = {
     "title_exclude": DEFAULT_TITLE_EXCLUDE,
     "source_exclude": DEFAULT_SOURCE_EXCLUDE,
     "important_sources": DEFAULT_IMPORTANT_SOURCES,
+    "top_sources": DEFAULT_TOP_SOURCES,
     "futunn_seeded": True,
-    "seeded": [NEWS_SEED_KEY],
+    "seeded": [NEWS_SEED_KEY, TOP_SEED_KEY],
 }
 
 VALID_EDITIONS = ("tw", "us")
@@ -621,7 +634,8 @@ def normalize(raw):
             # 華爾街見聞、東方財富的網址一律用專用解析器（讓使用者在設定畫面當成一般來源貼上就能用）
             # 已經明確指定過我們認得的類型（例如寫在預設清單裡的東方財富兩筆，同一個網址但類型不同）
             # 就照那個走；只有「沒指定」或還是通用的 rss 時，才用網址規律自動判斷。
-            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss")
+            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss", "wscn_lives")
+                    else "wscn_lives" if re.match(r"^https?://api-one(\.wallstcn\.com|-wscn\.awtmt\.com)/apiv1/content/lives", url, re.I)
                     else "wscn_json" if re.match(r"^https?://api-one(\.wallstcn\.com|-wscn\.awtmt\.com)/", url, re.I)
                     else "eastmoney_kx" if re.match(r"^https?://(www\.)?eastmoney\.com/", url, re.I)
                     else "moneydj" if re.match(r"^https?://m\.moneydj\.com/", url, re.I)
@@ -638,6 +652,11 @@ def normalize(raw):
             nf["user_agent"] = str(f["user_agent"]).strip()
         if f.get("label"):
             nf["label"] = str(f["label"]).strip()[:60]
+        if nf["type"] == "wscn_lives":                 # 快訊只收這個分數以上的（1 一般／2 重要／3 極重要）
+            try:
+                nf["min_score"] = max(1, min(3, int(f.get("min_score", 3))))
+            except (TypeError, ValueError):
+                nf["min_score"] = 3
         if f.get("finance_context_required"):
             nf["finance_context_required"] = True
         feeds.append(nf)
@@ -668,6 +687,10 @@ def normalize(raw):
     if isinstance(isr, str):
         isr = isr.splitlines()
     cfg["important_sources"] = [str(x).strip() for x in isr if str(x).strip()] if isinstance(isr, list) else list(DEFAULT_IMPORTANT_SOURCES)
+    ts = raw.get("top_sources")
+    if isinstance(ts, str):
+        ts = ts.splitlines()
+    cfg["top_sources"] = [str(x).strip() for x in ts if str(x).strip()] if isinstance(ts, list) else list(DEFAULT_TOP_SOURCES)
     nz = raw.get("noise_phrases")
     if isinstance(nz, str):
         nz = nz.splitlines()
@@ -722,7 +745,21 @@ def normalize(raw):
         for word in ("MoneyDJ", MOPS_IMPORTANT):
             if not any(word.lower() in w.lower() for w in cfg["important_sources"]):
                 cfg["important_sources"].append(word)
-    cfg["seeded"] = sorted(seeded | {NEWS_SEED_KEY})
+
+    # 2026-11-30（第二批）：華爾街見聞「極重要快訊」來源，以及「最高重要度來源」清單。同樣只補一次。
+    if TOP_SEED_KEY not in seeded:
+        if not any(f["type"] == "wscn_lives" for f in cfg["feeds"]):
+            nf = dict(WSCN_LIVES_FEED)
+            base, n = nf["name"], 2
+            names = {f["name"] for f in cfg["feeds"]}
+            while nf["name"] in names:
+                nf["name"] = "%s (%d)" % (base, n)
+                n += 1
+            cfg["feeds"].append(nf)
+        for word in DEFAULT_TOP_SOURCES:
+            if not any(word in w for w in cfg["top_sources"]):
+                cfg["top_sources"].append(word)
+    cfg["seeded"] = sorted(seeded | {NEWS_SEED_KEY, TOP_SEED_KEY})
     return cfg
 
 
@@ -740,7 +777,8 @@ def load_config(path):
             "常見原因：多了或少了逗號、引號不是半形的 \"。修不好的話，刪除 config.json 再重新啟動即可恢復預設。"
             % (e.lineno, e.colno, e.msg))
     cfg = normalize(raw)
-    if isinstance(raw, dict) and (not raw.get("futunn_seeded") or NEWS_SEED_KEY not in (raw.get("seeded") or [])):
+    if isinstance(raw, dict) and (not raw.get("futunn_seeded")
+                                  or not {NEWS_SEED_KEY, TOP_SEED_KEY} <= set(raw.get("seeded") or [])):
         save_config(path, cfg)        # 把一次性補上的富途牛牛來源與記號存回去，之後才不會重複補
     return cfg
 

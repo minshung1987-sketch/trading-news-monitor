@@ -88,7 +88,7 @@ class Monitor:
             # 重要消息來源清單也要算進去：更新程式時會自動補上新的詞（例如「MoneyDJ」「公開資訊觀測站」），
             # 這種不是在設定畫面按儲存、而是啟動時直接改了 config.json 的變動，沒有人會替它觸發重新評估，
             # 舊新聞（更新前就存進資料庫的）的「重要」標記就會停在舊的值，來源徽章也就出不來。
-            "isrc": cfg.get("important_sources"),
+            "isrc": cfg.get("important_sources"), "top": cfg.get("top_sources"),
         }
         return hashlib.sha1(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -113,7 +113,7 @@ class Monitor:
             matched = [] if excl[r["id"]] else matcher.match(r["title"] + " " + (r["summary"] or ""))
             new_tags[r["id"]] = [it["name"] for it in matched]
             b, _s, n = matcher.score(r["title"], r["summary"] or "", matched)
-            base_of[r["id"]] = b
+            base_of[r["id"]] = 5 if matcher.source_top(r["source"]) else b
             neu[r["id"]] = bool(n)
             sig[r["id"]] = matcher.signals(r["title"], new_tags[r["id"]])
             # 多方／空方新聞蒐集用的純文字比對，跟上面 signals（單則新聞的利多／利空標籤）是分開算的。
@@ -283,6 +283,8 @@ class Monitor:
                 if not (important and not src.get("keep_all")) and not (ev_hit and not tags):
                     markets = [src["market"]]
             base, _generic, neutral = matcher.score(r["title"], r["summary"], matched)
+            if matcher.source_top(r["source"]):
+                base = 5          # 最高重要度來源（例如極重要快訊、富途要聞）：不看標題關鍵字，直接滿分
             sent = agg_sentiment(signals)
             out.append({
                 "uid": r["uid"], "title": r["title"], "norm": norm_title(r["title"]),

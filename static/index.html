@@ -697,7 +697,7 @@ function schedulePoll() {
   pollTimer = setTimeout(pollStats, running ? 3000 : 20000);
 }
 
-const BUILD = '2026-11-30.1';
+const BUILD = '2026-11-30.2';
 function checkBuild(st) {
   const w = $('#verWarn');
   if (st.build === BUILD) { w.hidden = true; return; }
@@ -1469,6 +1469,10 @@ function genPane() {
       h('span', {}, '重要消息來源：來源（媒體／出處名稱）符合下面任一名稱，這則新聞不管有沒有比對到關注標的、板塊規則，也不管多方／空方／中性關鍵詞有沒有命中，一律收進來，並出現在左側「重要消息來源」集錦（一行可以寫多個，用逗號分隔；# 開頭是註解）'),
       h('span', { class: 'hint', style: 'margin:2px 0 6px' }, '不用寫媒體全名，來源欄位裡有出現這個名稱就算數（例如寫「東方財富」就能同時比對「東方財富（快訊）」「東方財富（焦點新聞）」）。想追加其他媒體當重要消息來源，直接在最下面加一行就好。'),
       h('textarea', { rows: 3, wrap: 'off', spellcheck: 'false', style: 'font-size:13px', oninput: e => { draft.important_sources = e.target.value.split('\n'); } }, (draft.important_sources || []).join('\n'))),
+    h('div', { class: 'field' },
+      h('span', {}, '最高重要度來源：來源（媒體／出處名稱）符合下面任一名稱，這則新聞的重要度直接給滿分 5，不再看標題關鍵字評分（一行可以寫多個，用逗號分隔；# 開頭是註解）'),
+      h('span', { class: 'hint', style: 'margin:2px 0 6px' }, '跟上面的「重要消息來源」是兩件事：那個決定「收不收、算不算重要來源」，這個只決定重要度分數。設了之後，用工具列的「4 以上」就能單獨把這些來源挑出來看。覺得某個來源洗版，把它從這裡拿掉就會恢復照標題評分。'),
+      h('textarea', { rows: 3, wrap: 'off', spellcheck: 'false', style: 'font-size:13px', oninput: e => { draft.top_sources = e.target.value.split('\n'); } }, (draft.top_sources || []).join('\n'))),
     field('政經人物情境詞：標成「易撞名人物」的標的（Fed官員…），標題要有其中一個才算相關，用來擋掉跟運動員、演藝人員同名的無關新聞（用逗號分隔）',
       h('textarea', { rows: 4, spellcheck: 'false', oninput: e => { draft.person_context = splitKw(e.target.value); } }, (draft.person_context || []).join('，'))),
     h('div', { class: 'field' },

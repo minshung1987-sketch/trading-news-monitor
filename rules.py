@@ -275,6 +275,7 @@ class Matcher:
         self.title_excl = _compiled(flatten_noise(cfg.get("title_exclude")))
         self.source_excl = _compiled(flatten_noise(cfg.get("source_exclude")))
         self.important_srcs = _compiled(cfg.get("important_sources") or [])
+        self.top_srcs = _compiled(cfg.get("top_sources") or [])
         self.imp = []
         for word, weight in (cfg.get("importance_words") or {}).items():
             p = compile_kw(word)
@@ -350,6 +351,11 @@ class Matcher:
         關注標的、板塊規則，也不管多方／空方／中性關鍵詞有沒有命中，都要收進來，並標記為重要。"""
         t = to_simp(source or "")
         return any(p.search(t) for p in self.important_srcs)
+
+    def source_top(self, source):
+        """來源符合「最高重要度來源」清單：重要度直接給滿分，不看標題關鍵字評分。"""
+        t = to_simp(source or "")
+        return any(p.search(t) for p in self.top_srcs)
 
     def match(self, text):
         t = self.clean(text)

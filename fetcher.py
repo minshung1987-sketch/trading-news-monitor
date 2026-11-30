@@ -375,6 +375,61 @@ def parse_wscn_json(data, default_source):
     return out
 
 
+# ---------------------------------------------------------------- 華爾街見聞「快訊」（7×24 即時）
+
+_LIVE_HEAD = re.compile(r"^\s*【([^】]{2,60})】")
+
+
+def _first_sentence(text, limit=80):
+    s = re.split(r"[。！？!?\n]", text or "", 1)[0].strip()
+    return (s[:limit] + "…") if len(s) > limit else s
+
+
+def parse_wscn_lives(data, default_source, min_score=3):
+    """華爾街見聞快訊（7×24 即時財經直播）接口。
+    格式：{"code":20000,"data":{"items":[{id, title, content_text, score, display_time, uri}, ...]}}
+
+    score 是網站自己標的重要程度：1 一般、2 重要、3 極重要（網站快訊頁「只看重要的」開關＝2 以上）。
+    這裡只收 min_score 以上的，其餘直接丟掉——快訊一天好幾百則，全收會把列表洗掉。
+    快訊常常沒有標題（title 是空字串），這時用內文開頭的【…】當標題，沒有就取第一句。"""
+    obj = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(obj, dict) or not isinstance(obj.get("data"), dict) or "items" not in obj["data"]:
+        raise ValueError("華爾街見聞快訊接口的格式跟預期不同（網址可能有誤，或接口已改版）")
+    if obj.get("code") not in (None, 20000):
+        raise ValueError("華爾街見聞快訊接口回傳錯誤：%s" % obj.get("message"))
+    out = []
+    for it in obj["data"]["items"] or []:
+        if not isinstance(it, dict):
+            continue
+        try:
+            score = int(it.get("score") or 0)
+        except (TypeError, ValueError):
+            score = 0
+        if score < min_score:
+            continue
+        body = clean_text(it.get("content_text"), 500)
+        title = clean_text(it.get("title"), 400)
+        if not title:
+            m = _LIVE_HEAD.match(body)
+            title = m.group(1) if m else _first_sentence(body)
+        url = _safe_url(it.get("uri"))
+        if not url and it.get("id"):
+            url = "https://wallstreetcn.com/livenews/%s" % it["id"]
+        if not title or not url:
+            continue
+        ts = it.get("display_time")
+        out.append({
+            "title": title,
+            "url": url,
+            # 標題是從內文第一句取來的話，摘要就是同一句，不要再重複顯示一次
+            "summary": "" if body.rstrip("。！？!?. 　") == title else body,
+            "published": int(ts) if isinstance(ts, (int, float)) and ts > 0 else 0,
+            "source": default_source,
+            "uid": make_uid(norm_url(url)),
+        })
+    return out
+
+
 # ---------------------------------------------------------------- 富途牛牛「要聞」（自家 JSON 接口）
 
 FUTUNN_TAG = "富途要聞"
@@ -796,6 +851,8 @@ def _parse_by_type(data, src):
         return parse_twse_json(data, src["name"])
     if src.get("type") == "wscn_json":
         return parse_wscn_json(data, src["name"])
+    if src.get("type") == "wscn_lives":
+        return parse_wscn_lives(data, src["name"], int(src.get("min_score") or 3))
     if src.get("type") == "futunn_headlines":
         return parse_futunn_headlines(data, src["name"])
     if src.get("type") == "eastmoney_kx":
