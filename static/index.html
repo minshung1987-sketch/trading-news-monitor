@@ -995,16 +995,18 @@ function setImgStat(text, bad, busy) { setStat('#imgStat', text, bad, busy); }
 function refreshImgStat() {
   if (S.imgFail) setImgStat('⚠ ' + S.imgFail + ' 張圖被對方網站擋下，無法直接顯示', true); else setImgStat('');
 }
+// 有開來源篩選時，一組相同報導改顯示被選來源的那一則：id 仍是整組代表（已讀、星號用），src_id 才是顯示那則自己的 id（翻譯、圖片預覽用）
+const vid = a => a.src_id || a.id;
 async function enrichVisible() {
   if (!S.img || S.enBusy || Date.now() < S.enPause) return;
-  const todo = S.items.filter(a => a.images === null && !S.enDone.has(a.id)).slice(0, 12);
+  const todo = S.items.filter(a => a.images === null && !S.enDone.has(vid(a))).slice(0, 12);
   if (!todo.length) return;
   S.enBusy = true; setImgStat('抓取圖表預覽中…', false, true);
   try {
-    const r = await api('/api/enrich', { ids: todo.map(a => a.id) });
+    const r = await api('/api/enrich', { ids: todo.map(vid) });
     (r.done || []).forEach(id => S.enDone.add(id));
     for (const a of S.items) {
-      const it = r.items && r.items[a.id];
+      const it = r.items && r.items[vid(a)];
       if (!it) continue;
       a.images = it.images;
       if (it.summary && !a.summary) a.summary = it.summary;
@@ -1043,14 +1045,14 @@ function patchZh(a) {
 function setTrStat(text, bad, busy) { setStat('#trStat', text, bad, busy); }
 async function translateVisible() {
   if (!S.tr || S.trBusy || Date.now() < S.trPause) return;
-  const todo = S.items.filter(a => !a.title_zh && !S.trDone.has(a.id) && looksEnglish(a.title)).slice(0, 30);
+  const todo = S.items.filter(a => !a.title_zh && !S.trDone.has(vid(a)) && looksEnglish(a.title)).slice(0, 30);
   if (!todo.length) return;
   S.trBusy = true;
   setTrStat('翻譯中…', false, true);
   try {
-    const r = await api('/api/translate', { ids: todo.map(a => a.id) });
+    const r = await api('/api/translate', { ids: todo.map(vid) });
     (r.done || []).forEach(id => S.trDone.add(id));
-    for (const a of S.items) if (r.zh && r.zh[a.id]) { a.title_zh = r.zh[a.id]; patchZh(a); }
+    for (const a of S.items) if (r.zh && r.zh[vid(a)]) { a.title_zh = r.zh[vid(a)]; patchZh(a); }
     if (r.error === 'disabled') { S.trPause = Infinity; setTrStat('翻譯功能已在 config.json 關閉'); }
     else if (r.error) {
       S.trPause = Date.now() + Math.max(30, r.retry_after || 120) * 1000;

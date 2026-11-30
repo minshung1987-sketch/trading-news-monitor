@@ -404,7 +404,45 @@ class Store:
                          "source": d["source"], "published": d["published"]})
             for r in rows:
                 r["dups"] = dups.get(r["id"], [])
+            if not params.get("show_dups"):
+                self._show_selected_source_version(c, rows, params)
         return {"items": rows, "total": total}
+
+    @staticmethod
+    def _show_selected_source_version(c, rows, params):
+        """有開「只看這幾個來源」篩選時，一組相同報導如果代表那則（最早的）不是被選的來源、但組裡有被選
+        來源的報導，這組改顯示被選來源的那一則——標題、連結、來源、摘要、圖片都換成它的。
+
+        為什麼：篩選本來就會把「組裡有被選來源」的整組帶出來（見 _where），但顯示的是最早那則。
+        例如關掉「公開資訊觀測站」、留著「MoneyDJ」，MoneyDJ 轉載的重大訊息公告被併在公開資訊觀測站
+        那則底下，畫面上卻還是顯示公開資訊觀測站，看起來篩選失效。
+
+        id 仍然是整組代表（已讀、星號、標的、重要度、多空都是整組共用的，用 id 操作才不會分家），
+        另外帶 src_id＝實際顯示那則自己的 id，給翻譯、圖片預覽用（這兩個是依顯示那則的網址／標題處理的）。
+        原本的代表那則改放進「另有 N 則相同報導」清單，總數不變。顯示時間維持整組的時間（排序用的）。"""
+        sel = None
+        if params.get("sources"):
+            sel = set(params["sources"])
+        elif params.get("source"):
+            sel = {params["source"]}
+        if not sel:
+            return
+        for r in rows:
+            if r["source"] in sel:
+                continue
+            pick = next((d for d in r["dups"] if d["source"] in sel), None)
+            if pick is None:
+                continue
+            extra = c.execute("SELECT title_zh, summary, images, official FROM articles WHERE id=?", (pick["id"],)).fetchone()
+            root_entry = {"id": r["id"], "title": r["title"], "url": r["url"], "source": r["source"], "published": r["published"]}
+            r["dups"] = sorted([d for d in r["dups"] if d["id"] != pick["id"]] + [root_entry], key=lambda d: d["published"])
+            r["title"], r["url"], r["source"] = pick["title"], pick["url"], pick["source"]
+            r["src_id"] = pick["id"]
+            if extra is not None:
+                r["title_zh"] = extra["title_zh"]
+                r["summary"] = extra["summary"]
+                r["images"] = json.loads(extra["images"]) if extra["images"] is not None else None
+                r["official"] = bool(extra["official"])
 
     def counts(self, since):
         """各市場、各標的的未讀數，以及多方／空方／中性新聞集錦、重要消息來源的未讀數。"""
