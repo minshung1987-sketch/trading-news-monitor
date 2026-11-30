@@ -720,10 +720,76 @@ def parse_moneydj(data, default_source):
     return out
 
 
+# ---------------------------------------------------------------- 公開資訊觀測站「即時重大訊息」（伺服器端直接輸出的表格）
+
+_MOPS_ROW = re.compile(r"<tr class=['\"](?:even|odd)['\"]>(.*?)</tr>", re.S | re.I)
+_MOPS_TD = re.compile(r"<td[^>]*>(.*?)</td>", re.S | re.I)
+MOPS_URL = "https://mopsov.twse.com.tw/mops/web/t05sr01_1"
+
+
+def parse_mops_realtime(data, default_source):
+    """公開資訊觀測站（mopsov.twse.com.tw/mops/web/t05sr01_1）的「即時重大訊息」，全體公司
+    （上市、上櫃、興櫃、公開發行）。這個頁面把當天最新的重大訊息直接寫在 HTML 表格裡（不用執行
+    JavaScript），每列六格：公司代號、公司簡稱、發言日期（民國 115/11/30）、發言時間、主旨、
+    「詳細資料」按鈕（要用表單 POST 才打得開，沒有可以直接連的網址，所以連結一律是這個列表頁）。
+    沒有重大訊息（例如假日一早）時表格是空的，不算錯誤；整頁連「即時重大訊息」字樣都沒有才當成改版。"""
+    text = decode_html(data)
+    out = []
+    for body in _MOPS_ROW.findall(text):
+        cells = [html.unescape(re.sub(r"<[^>]+>", " ", c)).strip() for c in _MOPS_TD.findall(body)]
+        if len(cells) < 5:
+            continue
+        code, name, d, t, subject = (re.sub(r"\s+", " ", c) for c in cells[:5])
+        subject = clean_text(subject, 400)
+        if not subject:
+            continue
+        head = " ".join(x for x in (code, name) if x)
+        out.append({
+            "title": "%s：%s" % (head, subject) if head else subject,
+            "url": MOPS_URL,
+            "summary": "",
+            "published": _roc_datetime(d, t),
+            "source": default_source,
+            "uid": make_uid("mops", code, d, t, subject),
+        })
+    if not out and "即時重大訊息" not in text:
+        raise ValueError("公開資訊觀測站頁面裡找不到即時重大訊息表格，網站版面可能已經改版")
+    return out
+
+
+# ---------------------------------------------------------------- MoneyDJ 首頁新聞框（RSS）
+
+def parse_moneydj_rss(data, default_source):
+    """MoneyDJ 首頁「頭條新聞／產業／基金／台股／陸股／國際」分頁框背後的 RSS
+    （www.moneydj.com/KMDJ/RssCenter.aspx，分頁不同只差 arg 代碼，每次最多 20 則）。
+    格式是標準 RSS 2.0，有確切發布時間；只是每則的 description 固定是「內文連結」四個字，
+    沒有資訊量，清掉，不然「顯示摘要」會每則都出現這四個字。"""
+    out = parse_feed(data, default_source)
+    for it in out:
+        if it["summary"] == "內文連結":
+            it["summary"] = ""
+    return out
+
+
 # ---------------------------------------------------------------- 對外介面
 
 def parse_source(data, src):
-    """把已經抓到的原始內容，依這個來源設定的類型解析成新聞清單。"""
+    """把已經抓到的原始內容，依這個來源設定的類型解析成新聞清單。
+    來源設定若有 label，所有新聞的來源名稱一律用它（例如 MoneyDJ 好幾個分頁各自一筆來源設定，
+    但篩選徽章只想要一顆「MoneyDJ理財網」）。"""
+    items = _parse_by_type(data, src)
+    label = (src.get("label") or "").strip()
+    if label:
+        for it in items:
+            it["source"] = label
+    return items
+
+
+def _parse_by_type(data, src):
+    if src.get("type") == "mops_realtime":
+        return parse_mops_realtime(data, src["name"])
+    if src.get("type") == "moneydj_rss":
+        return parse_moneydj_rss(data, src["name"])
     if src.get("type") == "twse_json":
         return parse_twse_json(data, src["name"])
     if src.get("type") == "wscn_json":

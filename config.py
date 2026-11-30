@@ -37,6 +37,25 @@ FUTUNN_FEED = {"name": "富途牛牛（要聞）", "url": "https://news.futunn.c
                "type": "futunn_headlines", "market": "總經", "keep_all": True, "official": False, "enabled": True}
 FUTUNN_IMPORTANT = "富途要聞"
 
+# MoneyDJ 首頁新聞框（頭條／產業／基金／台股／陸股／國際）背後的 RSS，分頁只差 arg 代碼。
+# 頭條已經由上面的「MoneyDJ理財網」（手機版 MB010000）涵蓋；陸股分頁網站本身目前就是空的、
+# 專題分頁是基金公司的業配，這兩個不加。每個分頁各一筆來源設定，label 讓它們的新聞都顯示成
+# 同一個來源名稱「MoneyDJ理財網」（跟既有的手機版來源同名），篩選徽章只有一顆。
+MONEYDJ_LABEL = "MoneyDJ理財網"
+def _moneydj_home_feed(tab, arg, market):
+    return {"name": "MoneyDJ首頁新聞（%s）" % tab, "label": MONEYDJ_LABEL, "type": "moneydj_rss",
+            "url": "https://www.moneydj.com/KMDJ/RssCenter.aspx?usage=hp&svc=NW&fno=1&arg=%s&cnt=20" % arg,
+            "market": market, "keep_all": True, "official": False, "enabled": True}
+MONEYDJ_HOME_FEEDS = [_moneydj_home_feed("產業", "X0300000", "台股"), _moneydj_home_feed("基金", "X1300000", "總經"),
+                      _moneydj_home_feed("台股", "X0200001", "台股"), _moneydj_home_feed("國際", "X0400000", "總經")]
+# 公開資訊觀測站「即時重大訊息」（全體公司）。不勾「收錄全部」：它是重要消息來源（見 important_sources），
+# 一律收進來，但沒比對到關注標的的不掛市場標籤，只出現在「重要消息來源」集錦，不洗進「台股」瀏覽畫面
+# （跟東方財富焦點新聞同樣的處理）。
+MOPS_FEED = {"name": "公開資訊觀測站（即時重大訊息）", "url": "https://mopsov.twse.com.tw/mops/web/t05sr01_1",
+             "type": "mops_realtime", "market": "台股", "keep_all": False, "official": True, "enabled": True}
+MOPS_IMPORTANT = "公開資訊觀測站"
+NEWS_SEED_KEY = "moneydj_mops_2026-11-30"
+
 MARKET_ORDER = ["台股", "美股", "加密貨幣", "期貨/外匯", "總經", "政經人物", "法人報告"]
 
 DEFAULT_SETTINGS = {
@@ -261,6 +280,8 @@ DEFAULT_SOURCE_EXCLUDE = [
 DEFAULT_IMPORTANT_SOURCES = [
     "經濟日報", "工商時報", "華爾街見聞", "東方財富",
     "富途要聞",     # 富途牛牛「要聞」清單，每則來源名稱一律是「富途要聞」，見 fetcher.parse_futunn_headlines
+    "MoneyDJ",      # MoneyDJ 理財網（手機版頭條＋首頁各分頁），來源名稱一律是「MoneyDJ理財網」
+    "公開資訊觀測站",  # 即時重大訊息（全體公司）
 ]
 
 # 板塊影響規則：一行一條，格式  主題詞 + 觸發詞 ! 排除詞 => 對象利多, 對象利空
@@ -413,6 +434,8 @@ DEFAULT_CONFIG = {
         # 解析器只讀 list，完全不碰 honeyPotList，見 fetcher.py 的 parse_futunn_headlines()。
         # 標題是簡體字（原始出處大多是中國財經媒體）。
         dict(FUTUNN_FEED),
+        *[dict(f) for f in MONEYDJ_HOME_FEEDS],
+        dict(MOPS_FEED),
     ],
     "importance_words": DEFAULT_IMPORTANCE_WORDS,
     "importance_rules": DEFAULT_IMPORTANCE_RULES,
@@ -430,6 +453,7 @@ DEFAULT_CONFIG = {
     "source_exclude": DEFAULT_SOURCE_EXCLUDE,
     "important_sources": DEFAULT_IMPORTANT_SOURCES,
     "futunn_seeded": True,
+    "seeded": [NEWS_SEED_KEY],
 }
 
 VALID_EDITIONS = ("tw", "us")
@@ -592,11 +616,13 @@ def normalize(raw):
             # 華爾街見聞、東方財富的網址一律用專用解析器（讓使用者在設定畫面當成一般來源貼上就能用）
             # 已經明確指定過我們認得的類型（例如寫在預設清單裡的東方財富兩筆，同一個網址但類型不同）
             # 就照那個走；只有「沒指定」或還是通用的 rss 時，才用網址規律自動判斷。
-            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines")
+            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss")
                     else "wscn_json" if re.match(r"^https?://api-one\.wallstcn\.com/", url, re.I)
                     else "eastmoney_kx" if re.match(r"^https?://(www\.)?eastmoney\.com/", url, re.I)
                     else "moneydj" if re.match(r"^https?://m\.moneydj\.com/", url, re.I)
                     else "futunn_headlines" if re.match(r"^https?://news\.futunn\.com/news-site-api/", url, re.I)
+                    else "mops_realtime" if re.match(r"^https?://mops(ov)?\.twse\.com\.tw/mops/web/t05sr01_1", url, re.I)
+                    else "moneydj_rss" if re.match(r"^https?://(www\.)?moneydj\.com/KMDJ/RssCenter\.aspx", url, re.I)
                     else "rss"),
             "market": str(f.get("market", "")).strip(),
             "keep_all": bool(f.get("keep_all", False)),
@@ -605,6 +631,8 @@ def normalize(raw):
         }
         if f.get("user_agent"):
             nf["user_agent"] = str(f["user_agent"]).strip()
+        if f.get("label"):
+            nf["label"] = str(f["label"]).strip()[:60]
         if f.get("finance_context_required"):
             nf["finance_context_required"] = True
         feeds.append(nf)
@@ -669,6 +697,27 @@ def normalize(raw):
         if not any(FUTUNN_IMPORTANT in w for w in cfg["important_sources"]):
             cfg["important_sources"].append(FUTUNN_IMPORTANT)
     cfg["futunn_seeded"] = True
+
+    # 2026-11-30：MoneyDJ 首頁各分頁、公開資訊觀測站即時重大訊息，一樣第一次載入時補上（用網址判斷
+    # 有沒有已經存在，不會重複），並把「MoneyDJ」「公開資訊觀測站」加進重要消息來源。只做一次。
+    seeded = {str(x) for x in (raw.get("seeded") or [])} if isinstance(raw.get("seeded"), list) else set()
+    if NEWS_SEED_KEY not in seeded:
+        have = {f["url"] for f in cfg["feeds"]}
+        names = {f["name"] for f in cfg["feeds"]}
+        for feed in MONEYDJ_HOME_FEEDS + [MOPS_FEED]:
+            if feed["url"] in have:
+                continue
+            nf = dict(feed)
+            base, n = nf["name"], 2
+            while nf["name"] in names:
+                nf["name"] = "%s (%d)" % (base, n)
+                n += 1
+            names.add(nf["name"])
+            cfg["feeds"].append(nf)
+        for word in ("MoneyDJ", MOPS_IMPORTANT):
+            if not any(word.lower() in w.lower() for w in cfg["important_sources"]):
+                cfg["important_sources"].append(word)
+    cfg["seeded"] = sorted(seeded | {NEWS_SEED_KEY})
     return cfg
 
 
@@ -686,7 +735,7 @@ def load_config(path):
             "常見原因：多了或少了逗號、引號不是半形的 \"。修不好的話，刪除 config.json 再重新啟動即可恢復預設。"
             % (e.lineno, e.colno, e.msg))
     cfg = normalize(raw)
-    if isinstance(raw, dict) and not raw.get("futunn_seeded"):
+    if isinstance(raw, dict) and (not raw.get("futunn_seeded") or NEWS_SEED_KEY not in (raw.get("seeded") or [])):
         save_config(path, cfg)        # 把一次性補上的富途牛牛來源與記號存回去，之後才不會重複補
     return cfg
 
