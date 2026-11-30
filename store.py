@@ -588,17 +588,23 @@ class Store:
     # ------------------------------------------------------------ 重新評估多空標示
 
     def relabel_source_by_url(self, host_part, tag):
-        """把網址含 host_part、但來源名稱還沒帶「（tag）」的既有新聞補上標記，回傳改了幾則。
+        """網址含 host_part 的既有新聞，來源名稱統一改成「tag（原始出處）」，回傳改了幾則。
         用在富途牛牛（要聞）：抓取時遇到已存在的新聞（uid 相同）一律略過、不會更新，所以更新程式之前
-        就已經存進資料庫的要聞，來源名稱不會自己長出「（富途要聞）」，要另外補。"""
-        suffix = "（%s）" % tag
+        就已經存進資料庫的要聞，來源名稱不會自己改，要另外處理。已經是「tag（…）」格式的不動；
+        上一版用過的「原始出處（tag）」格式也會一併轉成新格式。"""
+        old_suffix = "（%s）" % tag
         with self.lock, self._tx() as c:
             rows = c.execute(
-                "SELECT id, source FROM articles WHERE url LIKE ? AND source NOT LIKE ?",
-                ("%" + host_part + "%", "%" + tag + "%")).fetchall()
-            c.executemany("UPDATE articles SET source=? WHERE id=?",
-                          [((r["source"] + suffix) if r["source"] else tag, r["id"]) for r in rows])
-            return len(rows)
+                "SELECT id, source FROM articles WHERE url LIKE ? AND source != ? AND source NOT LIKE ?",
+                ("%" + host_part + "%", tag, tag + "（%")).fetchall()
+            ups = []
+            for r in rows:
+                origin = r["source"] or ""
+                if origin.endswith(old_suffix):
+                    origin = origin[: -len(old_suffix)]
+                ups.append(("%s（%s）" % (tag, origin) if origin else tag, r["id"]))
+            c.executemany("UPDATE articles SET source=? WHERE id=?", ups)
+            return len(ups)
 
     def has_unscored(self):
         with self._tx() as c:
