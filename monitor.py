@@ -85,6 +85,10 @@ class Monitor:
             "neu": cfg.get("neutral_words"), "hint": cfg["settings"].get("sentiment_hint"),
             # 重要度分數也要隨設定重算（改了重要度關鍵字／規則，或這次更新改了計分方式，舊新聞的分數才會跟著變）
             "imp": cfg.get("importance_words"), "imp_rules": cfg.get("importance_rules"), "imp_ver": 2,
+            # 重要消息來源清單也要算進去：更新程式時會自動補上新的詞（例如「MoneyDJ」「公開資訊觀測站」），
+            # 這種不是在設定畫面按儲存、而是啟動時直接改了 config.json 的變動，沒有人會替它觸發重新評估，
+            # 舊新聞（更新前就存進資料庫的）的「重要」標記就會停在舊的值，來源徽章也就出不來。
+            "isrc": cfg.get("important_sources"),
         }
         return hashlib.sha1(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
