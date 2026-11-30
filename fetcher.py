@@ -375,6 +375,9 @@ def parse_wscn_json(data, default_source):
 
 # ---------------------------------------------------------------- 富途牛牛「要聞」（自家 JSON 接口）
 
+FUTUNN_TAG = "富途要聞"
+
+
 def parse_futunn_headlines(data, default_source):
     """富途牛牛新聞頁「要聞」清單自己用的資料接口。
     格式：{"code":0,"data":{"list":[{title,url,timestamp,source,abstract,...}], "honeyPotList":[...]}}
@@ -386,9 +389,9 @@ def parse_futunn_headlines(data, default_source):
 
     「要聞」其實是富途牛牛從多家原始媒體（金十數據、財聯社、智通財經APP、中信證券研究……）
     轉載彙整的清單，不是它自己寫的稿，所以每則新聞的來源用接口裡附的原始出處（item 的
-    source 欄位），沒有的話才退回用這個設定的名稱——這樣如果裡面剛好混到「華爾街見聞」的
-    稿子，會算在原本的「華爾街見聞」底下，不會因為多了「富途牛牛」這層外殼而被重要消息
-    來源漏掉。timestamp 是字串形式的 epoch 秒數（不是毫秒）。標題是簡體字。"""
+    source 欄位）加上「（富途要聞）」，例如「財聯社（富途要聞）」——原始出處還在，裡面混到
+    「華爾街見聞」的稿子名稱裡仍含「華爾街見聞」，不會被重要消息來源漏掉；而「富途要聞」這個
+    詞讓整個要聞清單可以一次設成重要消息來源。timestamp 是字串形式的 epoch 秒數（不是毫秒）。標題是簡體字。"""
     obj = json.loads(data.decode("utf-8-sig"))
     if not isinstance(obj, dict) or not isinstance(obj.get("data"), dict) or "list" not in obj["data"]:
         raise ValueError("富途牛牛要聞接口的格式跟預期不同（網址可能有誤，或接口已改版）")
@@ -406,7 +409,10 @@ def parse_futunn_headlines(data, default_source):
             ts = int(str(it.get("timestamp") or "0").strip())
         except ValueError:
             ts = 0
-        source = clean_text(it.get("source"), 60) or default_source
+        # 來源名稱＝原始出處＋「（富途要聞）」：保留原始出處（華爾街見聞之類仍看得出是哪家），
+        # 同時讓「重要消息來源」清單裡的「富途要聞」能整批命中（改名稱就能判斷，重新計分也不用知道來源類型）。
+        origin = clean_text(it.get("source"), 50)
+        source = "%s（%s）" % (origin, FUTUNN_TAG) if origin else FUTUNN_TAG
         out.append({
             "title": title,
             "url": url,

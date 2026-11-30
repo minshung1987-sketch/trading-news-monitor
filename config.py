@@ -32,6 +32,11 @@ _FEED_URL_MIGRATIONS = {
         "https://api-one.wallstcn.com/apiv1/content/information-flow?channel=global&accept=article&limit=50",
 }
 
+# 富途牛牛「要聞」來源（預設清單與下面 normalize 的一次性補上共用）。
+FUTUNN_FEED = {"name": "富途牛牛（要聞）", "url": "https://news.futunn.com/news-site-api/main/get-market-list?size=30&isSupportWebp=true",
+               "type": "futunn_headlines", "market": "總經", "keep_all": True, "official": False, "enabled": True}
+FUTUNN_IMPORTANT = "富途要聞"
+
 MARKET_ORDER = ["台股", "美股", "加密貨幣", "期貨/外匯", "總經", "政經人物", "法人報告"]
 
 DEFAULT_SETTINGS = {
@@ -255,6 +260,7 @@ DEFAULT_SOURCE_EXCLUDE = [
 # 直接在這裡加上它在來源欄位會出現的名稱即可，部分名稱即可，不用整個媒體全名）。
 DEFAULT_IMPORTANT_SOURCES = [
     "經濟日報", "工商時報", "華爾街見聞", "東方財富",
+    "富途要聞",     # 富途牛牛「要聞」清單，每則來源名稱都會帶「（富途要聞）」，見 fetcher.parse_futunn_headlines
 ]
 
 # 板塊影響規則：一行一條，格式  主題詞 + 觸發詞 ! 排除詞 => 對象利多, 對象利空
@@ -406,7 +412,7 @@ DEFAULT_CONFIG = {
         # 接口回應裡有一個 honeyPotList 欄位（網址裡混了一個假的 id，點進去會暴露是程式在抓）：
         # 解析器只讀 list，完全不碰 honeyPotList，見 fetcher.py 的 parse_futunn_headlines()。
         # 標題是簡體字（原始出處大多是中國財經媒體）。
-        {"name": "富途牛牛（要聞）", "url": "https://news.futunn.com/news-site-api/main/get-market-list?size=30&isSupportWebp=true", "type": "futunn_headlines", "market": "總經", "keep_all": True, "official": False, "enabled": True},
+        dict(FUTUNN_FEED),
     ],
     "importance_words": DEFAULT_IMPORTANCE_WORDS,
     "importance_rules": DEFAULT_IMPORTANCE_RULES,
@@ -423,6 +429,7 @@ DEFAULT_CONFIG = {
     "title_exclude": DEFAULT_TITLE_EXCLUDE,
     "source_exclude": DEFAULT_SOURCE_EXCLUDE,
     "important_sources": DEFAULT_IMPORTANT_SOURCES,
+    "futunn_seeded": True,
 }
 
 VALID_EDITIONS = ("tw", "us")
@@ -646,6 +653,22 @@ def normalize(raw):
                          ("neutral_words", DEFAULT_NEUTRAL_WORDS)):
         v = raw.get(key)
         cfg[key] = split_keywords(v) if isinstance(v, (list, str)) else list(default)
+
+    # 一次性補上富途牛牛（要聞）：既有安裝的 config.json 不會自動長出新的預設來源（見 README 第 14 點），
+    # 但這次使用者明確要把它當成重要消息來源，所以第一次載入時幫她補上這個來源，並把「富途要聞」
+    # 加進重要消息來源清單。用 futunn_seeded 記號確保只做這一次——之後自己刪掉來源、或從清單
+    # 拿掉「富途要聞」，都不會再被補回來。
+    if not raw.get("futunn_seeded"):
+        if not any(f["type"] == "futunn_headlines" for f in cfg["feeds"]):
+            nf = dict(FUTUNN_FEED)
+            base, n = nf["name"], 2
+            while nf["name"] in {f["name"] for f in cfg["feeds"]}:
+                nf["name"] = "%s (%d)" % (base, n)
+                n += 1
+            cfg["feeds"].append(nf)
+        if not any(FUTUNN_IMPORTANT in w for w in cfg["important_sources"]):
+            cfg["important_sources"].append(FUTUNN_IMPORTANT)
+    cfg["futunn_seeded"] = True
     return cfg
 
 
@@ -662,7 +685,10 @@ def load_config(path):
             "config.json 格式有誤（第 %d 行、第 %d 個字附近）：%s\n"
             "常見原因：多了或少了逗號、引號不是半形的 \"。修不好的話，刪除 config.json 再重新啟動即可恢復預設。"
             % (e.lineno, e.colno, e.msg))
-    return normalize(raw)
+    cfg = normalize(raw)
+    if isinstance(raw, dict) and not raw.get("futunn_seeded"):
+        save_config(path, cfg)        # 把一次性補上的富途牛牛來源與記號存回去，之後才不會重複補
+    return cfg
 
 
 def save_config(path, cfg):
