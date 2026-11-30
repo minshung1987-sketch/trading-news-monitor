@@ -587,6 +587,19 @@ class Store:
 
     # ------------------------------------------------------------ 重新評估多空標示
 
+    def relabel_source_by_url(self, host_part, tag):
+        """把網址含 host_part、但來源名稱還沒帶「（tag）」的既有新聞補上標記，回傳改了幾則。
+        用在富途牛牛（要聞）：抓取時遇到已存在的新聞（uid 相同）一律略過、不會更新，所以更新程式之前
+        就已經存進資料庫的要聞，來源名稱不會自己長出「（富途要聞）」，要另外補。"""
+        suffix = "（%s）" % tag
+        with self.lock, self._tx() as c:
+            rows = c.execute(
+                "SELECT id, source FROM articles WHERE url LIKE ? AND source NOT LIKE ?",
+                ("%" + host_part + "%", "%" + tag + "%")).fetchall()
+            c.executemany("UPDATE articles SET source=? WHERE id=?",
+                          [((r["source"] + suffix) if r["source"] else tag, r["id"]) for r in rows])
+            return len(rows)
+
     def has_unscored(self):
         with self._tx() as c:
             return c.execute("SELECT 1 FROM articles WHERE signals IS NULL LIMIT 1").fetchone() is not None

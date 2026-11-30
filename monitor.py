@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from config import ConfigError, flatten_noise, load_config, normalize, save_config
 from events import EventTracker
-from fetcher import build_sources, describe_error, fetch_source, http_get, parse_source
+from fetcher import FUTUNN_TAG, build_sources, describe_error, fetch_source, http_get, parse_source
 from rules import Matcher, cluster_bonus, norm_title, validate_importance_rules, validate_rules, extract_stock_codes
 from store import Store, agg_sentiment, merge_signals, sj
 
@@ -27,6 +27,13 @@ class Monitor:
         self.matcher = Matcher(self.cfg)
         self.store = Store(os.path.join(base_dir, "news.db"))
         self.events = EventTracker(self.store)      # 事件追蹤（資料存在 news.db）
+        # 富途牛牛（要聞）：更新前就已存進資料庫的舊新聞，補上「（富途要聞）」來源標記；有補的話
+        # 清掉比對記號，讓下面第一次抓取前的檢查觸發重新評估，這些舊新聞才會被標成重要消息來源。
+        try:
+            if self.store.relabel_source_by_url("news.futunn.com", FUTUNN_TAG):
+                self.store.set_meta("match_sig", "")
+        except Exception:
+            pass
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.state = {"running": False, "last_start": 0, "last_end": 0, "next_run": 0,
