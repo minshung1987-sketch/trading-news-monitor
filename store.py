@@ -590,12 +590,21 @@ class Store:
     def relabel_source_by_url(self, host_part, name):
         """網址含 host_part 的既有新聞，來源名稱統一改成 name，回傳改了幾則。
         用在富途牛牛（要聞）：抓取時遇到已存在的新聞（uid 相同）一律略過、不會更新，所以更新程式之前
-        就已存進資料庫的要聞（不管是原始出處名稱，或之前版本的「富途要聞（出處）」格式），
-        來源名稱都不會自己改，要另外處理。"""
+        就已存進資料庫的要聞（原始出處名稱）來源名稱都不會自己改，要另外處理。
+        另外一併處理過渡版本用過的名稱格式「name（出處）」「出處（name）」：這兩種是程式自己產生的，
+        而且有些要聞的連結不是 news.futunn.com（連到原始媒體），只靠網址認不出來。"""
         with self.lock, self._tx() as c:
-            cur = c.execute("UPDATE articles SET source=? WHERE url LIKE ? AND source != ?",
-                            (name, "%" + host_part + "%", name))
+            cur = c.execute(
+                "UPDATE articles SET source=? WHERE source != ? AND (url LIKE ? OR source LIKE ? OR source LIKE ?)",
+                (name, name, "%" + host_part + "%", name + "（%）", "%（" + name + "）"))
             return cur.rowcount
+
+    def unify_source_names(self, name):
+        """只處理過渡版本的名稱格式（不看網址），不需要重新評估；每次抓取前跑一次，
+        避免舊版程式還在背景執行時又寫進舊格式的名稱。"""
+        with self.lock, self._tx() as c:
+            return c.execute("UPDATE articles SET source=? WHERE source != ? AND (source LIKE ? OR source LIKE ?)",
+                             (name, name, name + "（%）", "%（" + name + "）")).rowcount
 
     def has_unscored(self):
         with self._tx() as c:

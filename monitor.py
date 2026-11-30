@@ -292,6 +292,10 @@ class Monitor:
     def run_cycle(self):
         with self.lock:
             cfg, matcher = self.cfg, self.matcher
+        try:
+            self.store.unify_source_names(FUTUNN_TAG)
+        except Exception:
+            pass
         sources = build_sources(cfg) + self.events.search_sources(cfg["settings"]["keep_days"])
         self.state.update(running=True, last_start=int(time.time()))
         t0 = time.time()
