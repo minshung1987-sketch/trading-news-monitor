@@ -282,6 +282,30 @@ def make_handler(monitor):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    # Windows 上開 SO_REUSEADDR 會讓兩個程式能綁同一個連接埠（Linux／Mac 上才是「TIME_WAIT 時能重新綁」的意思），
+    # 所以 Windows 上關掉，讓第二個程式真的綁失敗、報「連接埠已被佔用」。
+    allow_reuse_address = os.name != "nt"
+
+
+def _port_in_use(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _peek_port():
+    """還沒建立 Monitor 之前先從 config.json 看連接埠（讀不到就用預設值）。"""
+    try:
+        with open(os.path.join(BASE_DIR, "config.json"), "r", encoding="utf-8-sig") as f:
+            return int(json.load(f).get("settings", {}).get("port", 8765))
+    except Exception:
+        return 8765
+
+
 def main():
     try:
         # line_buffering=True：有些 Windows 終端機會把輸出整批緩衝住，不到一定份量或程式結束不會顯示，
@@ -298,6 +322,16 @@ def main():
         print("需要 Python 3.8 或更新版本（目前是 %s）。" % sys.version.split()[0], flush=True)
         sys.exit(1)
 
+    # 先確認沒有另一個監測程式已經在跑：Windows 上 socket 預設的 SO_REUSEADDR 允許兩個程式綁同一個連接埠，
+    # 不會報「連接埠被佔用」，結果舊的那個還繼續提供網頁（舊程式碼、舊設定），新的在背景默默寫資料庫，
+    # 畫面上看起來「更新沒生效」。在建立 Monitor（會讀寫資料庫、設定檔）之前就先擋下來。
+    probe_port = args.port or _peek_port()
+    if _port_in_use(probe_port):
+        print("\n連接埠 %d 已經有一個程式在用：很可能是之前開的「交易新聞監測」還在執行（黑色視窗被縮小、"
+              "或藏在工作列），舊版會繼續提供網頁，更新就不會生效。\n"
+              "請先把舊的視窗關掉（或在工作管理員結束 python.exe），再重新啟動。\n" % probe_port, flush=True)
+        sys.exit(1)
+
     print("正在啟動，請稍候…", flush=True)
     try:
         monitor = Monitor(BASE_DIR)
@@ -308,7 +342,7 @@ def main():
     settings = monitor.cfg["settings"]
     port = args.port or settings["port"]
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(monitor))
+        httpd = _Server(("127.0.0.1", port), make_handler(monitor))
     except OSError:
         print("\n連接埠 %d 已被佔用：可能已經開了另一個「交易新聞監測」視窗，請先關掉它；"
               "或用 python server.py --port 8800 換一個連接埠。\n" % port, flush=True)
