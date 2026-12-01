@@ -71,6 +71,17 @@ WSCN_LIVES_FEED = {"name": "華爾街見聞（極重要快訊）", "type": "wscn
 DEFAULT_TOP_SOURCES = ["極重要快訊", "富途要聞"]
 TOP_SEED_KEY = "wscn_lives_top_2026-11-30"
 
+# 鉅亨網（anue）自己的新聞接口。預設抓「頭條」分類，跟 www.cnyes.com 首頁是同一份（編輯挑過），
+# 一次 30 則、約 3 小時的量。想改抓台股新聞，把網址最後的 headline 換成 tw_stock 就好。
+# 不勾「收錄全部」：它是重要消息來源（不管有沒有比對到關注標的都收進來），但沒比對到的不掛市場
+# 標籤，只出現在「重要消息來源」集錦，不會洗進「台股」瀏覽畫面（跟公開資訊觀測站同樣的處理）。
+# label＝「鉅亨網」：來源徽章顯示成一顆，不會變成「鉅亨網（頭條）」這種長名字。
+CNYES_FEED = {"name": "鉅亨網（頭條）", "label": "鉅亨網", "type": "cnyes",
+              "url": "https://api.cnyes.com/media/api/v1/newslist/category/headline?limit=30",
+              "market": "台股", "keep_all": False, "official": False, "enabled": True}
+CNYES_IMPORTANT = "鉅亨"       # 同時涵蓋直連的「鉅亨網」與經 Google 新聞來的「Anue鉅亨」等寫法
+CNYES_SEED_KEY = "cnyes_2026-12-01"
+
 MARKET_ORDER = ["台股", "美股", "加密貨幣", "期貨/外匯", "總經", "政經人物", "法人報告"]
 
 DEFAULT_SETTINGS = {
@@ -294,6 +305,7 @@ DEFAULT_SOURCE_EXCLUDE = [
 # 直接在這裡加上它在來源欄位會出現的名稱即可，部分名稱即可，不用整個媒體全名）。
 DEFAULT_IMPORTANT_SOURCES = [
     "經濟日報", "工商時報", "華爾街見聞", "東方財富",
+    "鉅亨",         # 鉅亨網（直連接口的「鉅亨網」，以及經 Google 新聞來的「Anue鉅亨」等寫法）
     "富途要聞",     # 富途牛牛「要聞」清單，每則來源名稱一律是「富途要聞」，見 fetcher.parse_futunn_headlines
     "MoneyDJ",      # MoneyDJ 理財網（手機版頭條＋首頁各分頁），來源名稱一律是「MoneyDJ理財網」
     "公開資訊觀測站",  # 即時重大訊息（全體公司）
@@ -452,6 +464,7 @@ DEFAULT_CONFIG = {
         *[dict(f) for f in MONEYDJ_HOME_FEEDS],
         dict(MOPS_FEED),
         dict(WSCN_LIVES_FEED),
+        dict(CNYES_FEED),
     ],
     "importance_words": DEFAULT_IMPORTANCE_WORDS,
     "importance_rules": DEFAULT_IMPORTANCE_RULES,
@@ -470,7 +483,7 @@ DEFAULT_CONFIG = {
     "important_sources": DEFAULT_IMPORTANT_SOURCES,
     "top_sources": DEFAULT_TOP_SOURCES,
     "futunn_seeded": True,
-    "seeded": [NEWS_SEED_KEY, TOP_SEED_KEY],
+    "seeded": [NEWS_SEED_KEY, TOP_SEED_KEY, CNYES_SEED_KEY],
 }
 
 VALID_EDITIONS = ("tw", "us")
@@ -634,7 +647,8 @@ def normalize(raw):
             # 華爾街見聞、東方財富的網址一律用專用解析器（讓使用者在設定畫面當成一般來源貼上就能用）
             # 已經明確指定過我們認得的類型（例如寫在預設清單裡的東方財富兩筆，同一個網址但類型不同）
             # 就照那個走；只有「沒指定」或還是通用的 rss 時，才用網址規律自動判斷。
-            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss", "wscn_lives")
+            "type": (f.get("type") if f.get("type") in ("twse_json", "wscn_json", "eastmoney_kx", "eastmoney_articles", "moneydj", "futunn_headlines", "mops_realtime", "moneydj_rss", "wscn_lives", "cnyes")
+                    else "cnyes" if re.match(r"^https?://api\.cnyes\.com/media/api/", url, re.I)
                     else "wscn_lives" if re.match(r"^https?://api-one(\.wallstcn\.com|-wscn\.awtmt\.com)/apiv1/content/lives", url, re.I)
                     else "wscn_json" if re.match(r"^https?://api-one(\.wallstcn\.com|-wscn\.awtmt\.com)/", url, re.I)
                     else "eastmoney_kx" if re.match(r"^https?://(www\.)?eastmoney\.com/", url, re.I)
@@ -759,7 +773,20 @@ def normalize(raw):
         for word in DEFAULT_TOP_SOURCES:
             if not any(word in w for w in cfg["top_sources"]):
                 cfg["top_sources"].append(word)
-    cfg["seeded"] = sorted(seeded | {NEWS_SEED_KEY, TOP_SEED_KEY})
+
+    # 2026-12-01：鉅亨網直連接口，並把「鉅亨」加進重要消息來源。同樣只補一次。
+    if CNYES_SEED_KEY not in seeded:
+        if not any(f["type"] == "cnyes" for f in cfg["feeds"]):
+            nf = dict(CNYES_FEED)
+            base, n = nf["name"], 2
+            names = {f["name"] for f in cfg["feeds"]}
+            while nf["name"] in names:
+                nf["name"] = "%s (%d)" % (base, n)
+                n += 1
+            cfg["feeds"].append(nf)
+        if not any(CNYES_IMPORTANT in w for w in cfg["important_sources"]):
+            cfg["important_sources"].append(CNYES_IMPORTANT)
+    cfg["seeded"] = sorted(seeded | {NEWS_SEED_KEY, TOP_SEED_KEY, CNYES_SEED_KEY})
     return cfg
 
 
@@ -778,7 +805,7 @@ def load_config(path):
             % (e.lineno, e.colno, e.msg))
     cfg = normalize(raw)
     if isinstance(raw, dict) and (not raw.get("futunn_seeded")
-                                  or not {NEWS_SEED_KEY, TOP_SEED_KEY} <= set(raw.get("seeded") or [])):
+                                  or not {NEWS_SEED_KEY, TOP_SEED_KEY, CNYES_SEED_KEY} <= set(raw.get("seeded") or [])):
         save_config(path, cfg)        # 把一次性補上的富途牛牛來源與記號存回去，之後才不會重複補
     return cfg
 

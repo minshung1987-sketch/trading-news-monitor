@@ -375,6 +375,42 @@ def parse_wscn_json(data, default_source):
     return out
 
 
+# ---------------------------------------------------------------- 鉅亨網（自家 JSON 接口）
+
+CNYES_ARTICLE = "https://news.cnyes.com/news/id/%s"
+
+
+def parse_cnyes(data, default_source):
+    """鉅亨網（anue）新聞列表接口：api.cnyes.com/media/api/v1/newslist/category/<分類>
+    格式：{"items":{"total":N,"data":[{newsId, title, summary, publishAt, categoryName, ...}]}}
+
+    一次最多只給 30 則（limit 填再大也一樣），大約是 3 小時的量，正常的抓取頻率不會漏掉。
+    接口沒給文章網址，用 newsId 自己組（news.cnyes.com/news/id/<newsId>，已確認可以開）。
+    summary 裡面會有 HTML 實體（例如換行的 &#10;），clean_text 會一併還原。"""
+    obj = json.loads(data.decode("utf-8-sig"))
+    items = (obj.get("items") or {}).get("data") if isinstance(obj, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("鉅亨網接口的格式跟預期不同（網址可能有誤，或接口已改版）")
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        title = clean_text(it.get("title"), 400)
+        nid = it.get("newsId")
+        if not title or not nid:
+            continue
+        ts = it.get("publishAt")
+        out.append({
+            "title": title,
+            "url": CNYES_ARTICLE % nid,
+            "summary": clean_text(it.get("summary"), 300),
+            "published": int(ts) if isinstance(ts, (int, float)) and ts > 0 else 0,
+            "source": default_source,
+            "uid": make_uid("cnyes", str(nid)),
+        })
+    return out
+
+
 # ---------------------------------------------------------------- 華爾街見聞「快訊」（7×24 即時）
 
 _LIVE_HEAD = re.compile(r"^\s*【([^】]{2,60})】")
@@ -851,6 +887,8 @@ def _parse_by_type(data, src):
         return parse_twse_json(data, src["name"])
     if src.get("type") == "wscn_json":
         return parse_wscn_json(data, src["name"])
+    if src.get("type") == "cnyes":
+        return parse_cnyes(data, src["name"])
     if src.get("type") == "wscn_lives":
         return parse_wscn_lives(data, src["name"], int(src.get("min_score") or 3))
     if src.get("type") == "futunn_headlines":
