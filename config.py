@@ -86,6 +86,13 @@ MARKET_ORDER = ["台股", "美股", "加密貨幣", "期貨/外匯", "總經", "
 
 DEFAULT_SETTINGS = {
     "port": 8765,                 # 網頁儀表板的連接埠
+    # 監聽位址。預設 127.0.0.1＝只有這台電腦連得到（最安全）。放到雲端主機、想讓外面讀摘要時才改成
+    # 0.0.0.0；那時一定要同時設 api_token，否則程式會拒絕啟動（見 server.main）。
+    "bind": "127.0.0.1",
+    # 對外唯讀摘要網址的通行碼。設了之後，外面可以用 /feed/<通行碼> 取得純文字新聞摘要，
+    # 給其他程式或 AI 讀。整個網址就是密碼，別貼到公開的地方。儀表板畫面與所有會改資料的
+    # 操作永遠只接受本機連線，就算設了通行碼也一樣。
+    "api_token": "",
     "open_browser": True,         # 啟動時自動開啟瀏覽器
     "refresh_minutes": 5,         # 每幾分鐘更新一次
     "keep_days": 14,              # 新聞保留天數（有加星號的不會被刪）
@@ -578,6 +585,8 @@ def normalize(raw):
     s = dict(DEFAULT_SETTINGS)
     s.update(raw.get("settings") or {})
     s["port"] = _int(s.get("port"), 8765, 1024, 65535)
+    s["bind"] = str(s.get("bind") or "127.0.0.1").strip() or "127.0.0.1"
+    s["api_token"] = str(s.get("api_token") or "").strip()[:128]
     s["refresh_minutes"] = _int(s.get("refresh_minutes"), 5, 1, 120)
     s["keep_days"] = _int(s.get("keep_days"), 14, 1, 365)
     s["request_timeout"] = _int(s.get("request_timeout"), 15, 3, 120)
